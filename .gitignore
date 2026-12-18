@@ -1,0 +1,7 @@
+ml_pipeline/venv/
+ml_pipeline/mlruns/
+ml_pipeline/mlflow.db
+terraform/.terraform/
+terraform/*.tfstate*
+__pycache__/
+*.pyc
