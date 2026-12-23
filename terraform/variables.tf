@@ -7,7 +7,7 @@ variable "cluster_name" {
 variable "kubernetes_version" {
   description = "Kubernetes version of the cluster"
   type        = string
-  default     = "v1.37.0"
+  default     = "v1.30.0"
 }
 
 variable "cluster_cpus" {

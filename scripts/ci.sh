@@ -5,11 +5,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${IMAGE_TAG:-1.0}"
 CLUSTER=mlops-project3
 NS=mlops-project3
-KFP_PORT="${KFP_PORT:-8888}"
-# Use this checkout's virtualenv, or the one in ~/mlops-project-3 (Jenkins workspaces)
+KFP_PORT="${KFP_PORT:-18888}"
+# Jenkins workspaces reuse the virtualenv, Terraform providers and MLflow registry of
+# the main checkout, so every build registers a new version of the same model.
+MAIN=~/mlops-project-3
 PY="${PY:-$ROOT/ml_pipeline/venv/bin/python}"
-[ -x "$PY" ] || [ ! -x ~/mlops-project-3/ml_pipeline/venv/bin/python ] ||
-  PY=~/mlops-project-3/ml_pipeline/venv/bin/python
+if [ "$ROOT" != "$MAIN" ] && [ -x "$MAIN/ml_pipeline/venv/bin/python" ]; then
+  PY="$MAIN/ml_pipeline/venv/bin/python"
+  export MLFLOW_TRACKING_URI="${MLFLOW_TRACKING_URI:-sqlite:///$MAIN/ml_pipeline/mlflow.db}"
+  if [ -d "$MAIN/terraform/.terraform" ]; then export TF_DATA_DIR="$MAIN/terraform/.terraform"; fi
+fi
 
 k() { kubectl --context "$CLUSTER" "$@"; }
 
@@ -24,11 +29,21 @@ start_cluster() {
   fi
   k wait --for=condition=Ready node --all --timeout=120s
 }
+# After the first download, keep the providers in Terraform's local plugin folder,
+# so later runs work without internet
+tf_init() {
+  terraform init -input=false "$@"
+  local downloaded="${TF_DATA_DIR:-.terraform}/providers" mirror=~/.terraform.d/plugins
+  if [ ! -d "$mirror" ] && [ -d "$downloaded" ]; then
+    mkdir -p "$mirror"
+    cp -rlL "$downloaded/." "$mirror/"
+  fi
+}
 # Create the cluster and namespace with Terraform (does nothing if they exist)
 cluster() {
   if minikube profile list -o json 2>/dev/null | grep -q "\"Name\":\"$CLUSTER\""; then start_cluster; fi
   cd "$ROOT/terraform"
-  terraform init -input=false
+  tf_init
   # The cluster has to exist before the kubernetes provider can connect to it
   terraform apply -input=false -auto-approve -target=minikube_cluster.project3
   terraform apply -input=false -auto-approve
@@ -36,7 +51,7 @@ cluster() {
 terraform_check() {
   cd "$ROOT/terraform"
   terraform fmt -check
-  terraform init -backend=false -input=false
+  tf_init -backend=false
   terraform validate
 }
 kubeflow() {
@@ -49,7 +64,8 @@ train() { cd "$ROOT/ml_pipeline"; "$PY" train.py; }
 pipeline() {
   cd "$ROOT/ml_pipeline"
   "$PY" pipeline.py
-  k port-forward -n kubeflow svc/ml-pipeline "$KFP_PORT:8888" >/dev/null &
+  # Not k(): killing a backgrounded function would leave kubectl running
+  kubectl --context "$CLUSTER" port-forward -n kubeflow svc/ml-pipeline "$KFP_PORT:8888" >/dev/null &
   local forward=$!
   trap "kill $forward 2>/dev/null || true" EXIT
   curl -fsS -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:$KFP_PORT/apis/v2beta1/healthz"
