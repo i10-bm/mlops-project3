@@ -9,5 +9,20 @@ spec:
   ports:
   - protocol: TCP
     port: 80
-    targetPort: 80
+    targetPort: 8080
   type: ClusterIP
+---
+# Headless: DNS returns every ready pod IP, so Nginx can balance across them itself
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlops-model-headless
+  namespace: mlops-project3
+spec:
+  clusterIP: None
+  selector:
+    app: mlops-model
+  ports:
+  - protocol: TCP
+    port: 8080
+    targetPort: 8080

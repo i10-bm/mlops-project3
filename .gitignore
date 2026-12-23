@@ -5,3 +5,5 @@ terraform/.terraform/
 terraform/*.tfstate*
 __pycache__/
 *.pyc
+ml_pipeline/local_outputs/
+serving/model/

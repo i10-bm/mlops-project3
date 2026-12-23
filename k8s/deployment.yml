@@ -5,6 +5,10 @@ metadata:
   namespace: mlops-project3
 spec:
   replicas: 3
+  strategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: mlops-model
@@ -14,7 +18,32 @@ spec:
         app: mlops-model
     spec:
       containers:
-      - name: nginx-model-server
-        image: nginx:latest
+      - name: mlflow-model-server
+        image: mlops-iris-model:1.0
+        imagePullPolicy: IfNotPresent
         ports:
-        - containerPort: 80
+        - containerPort: 8080
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 768Mi
+        startupProbe:
+          httpGet:
+            path: /ping
+            port: 8080
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: 8080
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /ping
+            port: 8080
+          periodSeconds: 20
+          timeoutSeconds: 10

@@ -5,3 +5,7 @@ resources:
   - deployment.yml
   - service.yml
   - nginx-lb.yml
+configMapGenerator:
+  - name: nginx-lb-config
+    files:
+      - default.conf=nginx.conf

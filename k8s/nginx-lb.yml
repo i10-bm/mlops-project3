@@ -1,3 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-loadbalancer
+  namespace: mlops-project3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx-loadbalancer
+  template:
+    metadata:
+      labels:
+        app: nginx-loadbalancer
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.28-alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            path: /nginx-health
+            port: 80
+        volumeMounts:
+        - name: config
+          mountPath: /etc/nginx/conf.d
+      volumes:
+      - name: config
+        configMap:
+          name: nginx-lb-config
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -5,7 +43,7 @@ metadata:
   namespace: mlops-project3
 spec:
   selector:
-    app: mlops-model
+    app: nginx-loadbalancer
   ports:
   - protocol: TCP
     port: 80
