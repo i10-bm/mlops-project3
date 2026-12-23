@@ -7,39 +7,41 @@ pods behind an Nginx load balancer, in the `mlops-project3` namespace on Minikub
 `Terraform -> Minikube -> Jenkins -> MLflow -> Kubernetes (3 replicas) -> Nginx load balancer`
 
 ## Project structure
-- `terraform/` - creates the `mlops-project3` namespace on the Minikube cluster
+- `terraform/` - creates the Minikube cluster `mlops-project3` and the `mlops-project3` namespace
 - `ml_pipeline/train.py` - trains the model and registers `IrisProject3Model` in MLflow
 - `ml_pipeline/promote.py` - moves the model Staging -> accuracy check -> Production, then exports it
 - `ml_pipeline/pipeline.py` - Kubeflow pipeline: preprocess -> train -> evaluate -> package
-- `ml_pipeline/run_pipeline.py` - executes that pipeline with the Kubeflow local runner
+- `ml_pipeline/run_pipeline.py` - uploads the pipeline to Kubeflow, creates the experiment and runs it
 - `serving/Dockerfile` - MLflow scoring server containing the Production model
 - `k8s/` - model Deployment (3 replicas), Services, and the Nginx load balancer
-- `scripts/ci.sh` - one function per Jenkins stage; `Jenkinsfile` calls it
+- `k8s/kubeflow/` - Kubeflow Pipelines 2.18.3, trimmed to fit a laptop
+- `scripts/ci.sh` - one function per stage; `Jenkinsfile` calls it
 
 ## Run it
-Needs Python 3.14, Docker, Minikube, kubectl and Terraform.
+Needs Python 3.14, Docker, Minikube, kubectl and Terraform, about 6 GB of free memory
+and 12 GB of free disk space for the first run.
 
 ```bash
-minikube start
-(cd terraform && terraform init && terraform apply)
-scripts/ci.sh setup
-scripts/ci.sh train
-scripts/ci.sh pipeline
-scripts/ci.sh promote
-scripts/ci.sh build
-scripts/ci.sh deploy
-scripts/ci.sh smoke_test
+scripts/ci.sh setup     # first time only
+scripts/ci.sh train     # first time only: train and register the model
+scripts/ci.sh promote   # first time only: Staging -> Production
+scripts/ci.sh all       # cluster, images, Kubeflow, pipeline, deploy, test
 ```
+
+## Open the Kubeflow UI
+```bash
+kubectl --context mlops-project3 port-forward -n kubeflow svc/ml-pipeline-ui 8089:80
+```
+Then open http://localhost:8089 and look under Experiments -> `iris-project3`.
 
 ## Get a prediction
 ```bash
-kubectl port-forward -n mlops-project3 svc/nginx-loadbalancer 8088:80
+kubectl --context mlops-project3 port-forward -n mlops-project3 svc/nginx-loadbalancer 8088:80
 curl -i -H 'Content-Type: application/json' \
   -d '{"inputs": [[5.1, 3.5, 1.4, 0.2]]}' http://localhost:8088/invocations
 ```
 The `X-Served-By` response header shows which pod answered.
 
 ## Notes
-- The pipeline runs with the Kubeflow **local runner**. To run it on a Kubeflow server,
-  upload `ml_pipeline/iris_pipeline.yaml` there.
+- `scripts/ci.sh pipeline_local` runs the pipeline without a Kubeflow server.
 - On Minikube the load balancer's external IP stays `<pending>` unless `minikube tunnel` is running.

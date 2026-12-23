@@ -1,0 +1,19 @@
+# Kubeflow Pipelines 2.18.3. kfp.yaml and crds.yaml are rendered, unmodified, from
+# github.com/kubeflow/pipelines/manifests/kustomize (env/platform-agnostic and
+# cluster-scoped-resources). Apply crds.yaml first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - kfp.yaml
+# Optional parts this project does not use, switched off to fit a laptop
+replicas:
+  - name: cache-deployer-deployment
+    count: 0
+  - name: cache-server
+    count: 0
+  - name: metadata-writer
+    count: 0
+  - name: ml-pipeline-viewer-crd
+    count: 0
+  - name: ml-pipeline-visualizationserver
+    count: 0

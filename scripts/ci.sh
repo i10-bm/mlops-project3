@@ -2,13 +2,36 @@
 # One function per Jenkins stage. Usage: scripts/ci.sh <stage>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY="${PY:-$ROOT/ml_pipeline/venv/bin/python}"
 TAG="${IMAGE_TAG:-1.0}"
+CLUSTER=mlops-project3
 NS=mlops-project3
+KFP_PORT="${KFP_PORT:-8888}"
+# Use this checkout's virtualenv, or the one in ~/mlops-project-3 (Jenkins workspaces)
+PY="${PY:-$ROOT/ml_pipeline/venv/bin/python}"
+[ -x "$PY" ] || [ ! -x ~/mlops-project-3/ml_pipeline/venv/bin/python ] ||
+  PY=~/mlops-project-3/ml_pipeline/venv/bin/python
+
+k() { kubectl --context "$CLUSTER" "$@"; }
 
 setup() {
   [ -x "$PY" ] || python3 -m venv "$ROOT/ml_pipeline/venv"
   "$PY" -m pip install -q -r "$ROOT/ml_pipeline/requirements.txt"
+}
+# Start the cluster if it already exists but is stopped (for example after a reboot)
+start_cluster() {
+  if ! minikube status -p "$CLUSTER" >/dev/null 2>&1; then
+    minikube start -p "$CLUSTER"
+  fi
+  k wait --for=condition=Ready node --all --timeout=120s
+}
+# Create the cluster and namespace with Terraform (does nothing if they exist)
+cluster() {
+  if minikube profile list -o json 2>/dev/null | grep -q "\"Name\":\"$CLUSTER\""; then start_cluster; fi
+  cd "$ROOT/terraform"
+  terraform init -input=false
+  # The cluster has to exist before the kubernetes provider can connect to it
+  terraform apply -input=false -auto-approve -target=minikube_cluster.project3
+  terraform apply -input=false -auto-approve
 }
 terraform_check() {
   cd "$ROOT/terraform"
@@ -16,31 +39,61 @@ terraform_check() {
   terraform init -backend=false -input=false
   terraform validate
 }
+kubeflow() {
+  k apply --server-side -f "$ROOT/k8s/kubeflow/crds.yaml" >/dev/null
+  k wait --for condition=established --timeout=60s crd/workflows.argoproj.io crd/applications.app.k8s.io
+  k apply --server-side -k "$ROOT/k8s/kubeflow" >/dev/null
+  k wait --for=condition=Available deploy --all -n kubeflow --timeout=600s
+}
 train() { cd "$ROOT/ml_pipeline"; "$PY" train.py; }
 pipeline() {
   cd "$ROOT/ml_pipeline"
   "$PY" pipeline.py
-  "$PY" run_pipeline.py
+  k port-forward -n kubeflow svc/ml-pipeline "$KFP_PORT:8888" >/dev/null &
+  local forward=$!
+  trap "kill $forward 2>/dev/null || true" EXIT
+  curl -fsS -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:$KFP_PORT/apis/v2beta1/healthz"
+  KFP_HOST="http://localhost:$KFP_PORT" "$PY" run_pipeline.py
+}
+pipeline_local() {
+  cd "$ROOT/ml_pipeline"
+  "$PY" pipeline.py
+  "$PY" run_pipeline.py --local
 }
 promote() { cd "$ROOT/ml_pipeline"; "$PY" promote.py; }
+# Copy an image into the cluster, unless this exact build is already there
+load_image() {
+  local id marker
+  id=$(docker image inspect -f '{{.Id}}' "$1")
+  marker="/var/lib/project3-images/${1//:/_}"
+  if [ "$(docker exec "$CLUSTER" cat "$marker" 2>/dev/null)" = "$id" ] &&
+    docker exec "$CLUSTER" crictl inspecti -q "docker.io/library/$1" >/dev/null 2>&1; then
+    echo "$1 is already in the cluster"
+    return
+  fi
+  docker save --platform linux/amd64 "$1" | docker exec -i "$CLUSTER" ctr -n k8s.io images import - >/dev/null
+  docker exec "$CLUSTER" crictl inspecti -q "docker.io/library/$1" >/dev/null
+  docker exec "$CLUSTER" sh -c "mkdir -p /var/lib/project3-images && echo $id > $marker"
+  echo "$1 loaded into the cluster"
+}
 build() {
-  docker build -t "mlops-iris-model:$TAG" "$ROOT/serving"
-  # Streamed because `minikube image load` can report success without loading
-  docker save --platform linux/amd64 "mlops-iris-model:$TAG" |
-    docker exec -i minikube ctr -n k8s.io images import -
-  docker exec minikube crictl inspecti -q "docker.io/library/mlops-iris-model:$TAG" >/dev/null
+  docker build -q -t "mlops-iris-model:$TAG" "$ROOT/serving"
+  docker build -q -t mlops-iris-pipeline:1.0 --build-arg "MODEL_IMAGE=mlops-iris-model:$TAG" "$ROOT/ml_pipeline"
+  load_image "mlops-iris-model:$TAG"
+  load_image mlops-iris-pipeline:1.0
 }
 deploy() {
-  kubectl kustomize "$ROOT/k8s" |
+  k kustomize "$ROOT/k8s" |
     sed "s#mlops-iris-model:1.0#mlops-iris-model:$TAG#" |
-    kubectl apply -f -
-  kubectl rollout status deploy/mlops-model-deployment -n $NS --timeout=300s
-  kubectl rollout status deploy/nginx-loadbalancer -n $NS --timeout=120s
+    k apply -f -
+  k rollout status deploy/mlops-model-deployment -n $NS --timeout=300s
+  k rollout status deploy/nginx-loadbalancer -n $NS --timeout=120s
+  k get pods,svc -n $NS -o wide
 }
 smoke_test() {
   local port url body
-  port=$(kubectl get svc nginx-loadbalancer -n $NS -o jsonpath='{.spec.ports[0].nodePort}')
-  url="http://$(minikube ip):$port/invocations"
+  port=$(k get svc nginx-loadbalancer -n $NS -o jsonpath='{.spec.ports[0].nodePort}')
+  url="http://$(minikube ip -p "$CLUSTER"):$port/invocations"
   body='{"inputs": [[5.1,3.5,1.4,0.2],[6.0,2.9,4.5,1.5],[6.9,3.1,5.4,2.1]]}'
   local out
   out=$(curl -fsS -m 20 -H 'Content-Type: application/json' -d "$body" "$url")
@@ -62,7 +115,15 @@ smoke_test() {
   echo "Traffic did not reach all 3 pods:"; echo "$spread"; exit 1
 }
 
+all() {
+  for stage in cluster build kubeflow pipeline promote deploy smoke_test; do
+    echo; echo "=== $stage ==="
+    "$ROOT/scripts/ci.sh" "$stage"
+  done
+  echo; echo "ALL STEPS PASSED"
+}
+
 case "${1:-}" in
-  setup|terraform_check|train|pipeline|promote|build|deploy|smoke_test) "$1" ;;
-  *) echo "Usage: $0 {setup|terraform_check|train|pipeline|promote|build|deploy|smoke_test}"; exit 2 ;;
+  setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test|all) "$1" ;;
+  *) echo "Usage: $0 {all|setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test}"; exit 2 ;;
 esac

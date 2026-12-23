@@ -2,11 +2,11 @@
 from kfp import compiler, dsl
 from kfp.dsl import Dataset, Input, Metrics, Model, Output
 
-BASE_IMAGE = "python:3.14-slim"
-SKLEARN = ["scikit-learn==1.10.0", "pandas==3.1.2", "numpy==2.5.5", "joblib==1.6.0"]
+# Built from ml_pipeline/Dockerfile and loaded into the cluster by scripts/ci.sh
+BASE_IMAGE = "mlops-iris-pipeline:1.0"
 
 
-@dsl.component(base_image=BASE_IMAGE, packages_to_install=SKLEARN)
+@dsl.component(base_image=BASE_IMAGE)
 def load_and_preprocess(
     test_size: float, train_data: Output[Dataset], test_data: Output[Dataset]
 ):
@@ -22,7 +22,7 @@ def load_and_preprocess(
     print(f"train rows: {len(train)}, test rows: {len(test)}")
 
 
-@dsl.component(base_image=BASE_IMAGE, packages_to_install=SKLEARN)
+@dsl.component(base_image=BASE_IMAGE)
 def train_model(n_estimators: int, train_data: Input[Dataset], model: Output[Model]):
     import joblib
     import pandas as pd
@@ -35,7 +35,7 @@ def train_model(n_estimators: int, train_data: Input[Dataset], model: Output[Mod
     print(f"trained on {len(train)} rows with {n_estimators} trees")
 
 
-@dsl.component(base_image=BASE_IMAGE, packages_to_install=SKLEARN)
+@dsl.component(base_image=BASE_IMAGE)
 def evaluate_model(
     min_accuracy: float,
     test_data: Input[Dataset],
@@ -57,10 +57,7 @@ def evaluate_model(
     return accuracy
 
 
-@dsl.component(
-    base_image=BASE_IMAGE,
-    packages_to_install=SKLEARN + ["mlflow==3.18.2", "skops==0.16.0"],
-)
+@dsl.component(base_image=BASE_IMAGE)
 def package_model(accuracy: float, model: Input[Model], package: Output[Model]):
     """Package the evaluated model in MLflow format, ready for `mlflow models serve`."""
     import joblib

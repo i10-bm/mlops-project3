@@ -1,35 +1,34 @@
-// The agent needs python3 (3.14), terraform, docker, kubectl and minikube,
-// and a kubeconfig pointing at the running Minikube cluster.
+// Every stage runs the matching function in scripts/ci.sh.
+// Works on a Linux agent, or on a Windows agent through WSL (distribution "Ubuntu").
+// The Project 3 cluster must already have been created with `scripts/ci.sh cluster`.
+def ci(String stage) {
+    if (isUnix()) {
+        sh "bash scripts/ci.sh ${stage}"
+    } else {
+        bat "wsl -d Ubuntu --cd \"%WORKSPACE%\" -- env IMAGE_TAG=%IMAGE_TAG% bash scripts/ci.sh ${stage}"
+    }
+}
+
 pipeline {
     agent any
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 60, unit: 'MINUTES')
+    }
     environment {
         IMAGE_TAG = "build-${env.BUILD_NUMBER}"
     }
     stages {
-        stage('Setup') {
-            steps { sh 'scripts/ci.sh setup' }
-        }
-        stage('Terraform Validate') {
-            steps { sh 'scripts/ci.sh terraform_check' }
-        }
-        stage('Train & Register Model') {
-            steps { sh 'scripts/ci.sh train' }
-        }
-        stage('Kubeflow Pipeline') {
-            steps { sh 'scripts/ci.sh pipeline' }
-        }
-        stage('Promote to Production') {
-            steps { sh 'scripts/ci.sh promote' }
-        }
-        stage('Build Serving Image') {
-            steps { sh 'scripts/ci.sh build' }
-        }
-        stage('Deploy to Kubernetes') {
-            steps { sh 'scripts/ci.sh deploy' }
-        }
-        stage('Smoke Test') {
-            steps { sh 'scripts/ci.sh smoke_test' }
-        }
+        stage('Setup')                 { steps { script { ci('setup') } } }
+        stage('Start Cluster')         { steps { script { ci('start_cluster') } } }
+        stage('Terraform Validate')    { steps { script { ci('terraform_check') } } }
+        stage('Train & Register')      { steps { script { ci('train') } } }
+        stage('Promote to Production') { steps { script { ci('promote') } } }
+        stage('Build Images')          { steps { script { ci('build') } } }
+        stage('Kubeflow Server')       { steps { script { ci('kubeflow') } } }
+        stage('Kubeflow Pipeline')     { steps { script { ci('pipeline') } } }
+        stage('Deploy to Kubernetes')  { steps { script { ci('deploy') } } }
+        stage('Smoke Test')            { steps { script { ci('smoke_test') } } }
     }
     post {
         success {

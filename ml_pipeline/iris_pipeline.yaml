@@ -94,10 +94,9 @@ deploymentSpec:
         - -c
         - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
-          \ python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.10.0'\
-          \ 'pandas==3.1.2' 'numpy==2.5.5' 'joblib==1.6.0'  &&  python3 -m pip install\
-          \ --quiet --no-warn-script-location 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5;\
-          \ python_version<\"3.9\"' && \"$0\" \"$@\"\n"
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
         - sh
         - -ec
         - 'program_path=$(mktemp -d)
@@ -120,7 +119,7 @@ deploymentSpec:
           \    print(f\"accuracy: {accuracy:.4f}\")\n    if accuracy < min_accuracy:\n\
           \        raise ValueError(f\"accuracy {accuracy:.4f} is below {min_accuracy}\"\
           )\n    return accuracy\n\n"
-        image: python:3.14-slim
+        image: mlops-iris-pipeline:1.0
     exec-load-and-preprocess:
       container:
         args:
@@ -133,10 +132,9 @@ deploymentSpec:
         - -c
         - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
-          \ python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.10.0'\
-          \ 'pandas==3.1.2' 'numpy==2.5.5' 'joblib==1.6.0'  &&  python3 -m pip install\
-          \ --quiet --no-warn-script-location 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5;\
-          \ python_version<\"3.9\"' && \"$0\" \"$@\"\n"
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
         - sh
         - -ec
         - 'program_path=$(mktemp -d)
@@ -156,7 +154,7 @@ deploymentSpec:
           target\"]\n    )\n    train.to_csv(train_data.path, index=False)\n    test.to_csv(test_data.path,\
           \ index=False)\n    print(f\"train rows: {len(train)}, test rows: {len(test)}\"\
           )\n\n"
-        image: python:3.14-slim
+        image: mlops-iris-pipeline:1.0
     exec-package-model:
       container:
         args:
@@ -169,9 +167,7 @@ deploymentSpec:
         - -c
         - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
-          \ python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.10.0'\
-          \ 'pandas==3.1.2' 'numpy==2.5.5' 'joblib==1.6.0' 'mlflow==3.18.2' 'skops==0.16.0'\
-          \  &&  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
           \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
           $0\" \"$@\"\n"
         - sh
@@ -192,7 +188,7 @@ deploymentSpec:
           \        package.path,\n        skops_trusted_types=[\"sklearn.tree._tree.Tree\"\
           ],\n    )\n    package.metadata[\"accuracy\"] = accuracy\n    print(f\"\
           packaged MLflow model (accuracy {accuracy:.4f})\")\n\n"
-        image: python:3.14-slim
+        image: mlops-iris-pipeline:1.0
     exec-train-model:
       container:
         args:
@@ -205,10 +201,9 @@ deploymentSpec:
         - -c
         - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
-          \ python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.10.0'\
-          \ 'pandas==3.1.2' 'numpy==2.5.5' 'joblib==1.6.0'  &&  python3 -m pip install\
-          \ --quiet --no-warn-script-location 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5;\
-          \ python_version<\"3.9\"' && \"$0\" \"$@\"\n"
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
         - sh
         - -ec
         - 'program_path=$(mktemp -d)
@@ -227,7 +222,7 @@ deploymentSpec:
           \    clf.fit(train.drop(columns=\"target\").to_numpy(), train[\"target\"\
           ])\n    joblib.dump(clf, model.path)\n    print(f\"trained on {len(train)}\
           \ rows with {n_estimators} trees\")\n\n"
-        image: python:3.14-slim
+        image: mlops-iris-pipeline:1.0
 pipelineInfo:
   description: Preprocess, train, evaluate and package an Iris classifier for Project
     3
