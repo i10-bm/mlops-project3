@@ -11,8 +11,9 @@ resource "minikube_cluster" "project3" {
   # Never let a config change silently delete the cluster
   lifecycle {
     prevent_destroy = true
-    # Changing the version of an existing cluster would replace it
-    ignore_changes = [kubernetes_version]
+    # Restarting Minikube rewrites details such as the base image name, which would
+    # otherwise make Terraform replace the cluster
+    ignore_changes = all
   }
 }
 

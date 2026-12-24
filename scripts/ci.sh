@@ -6,6 +6,7 @@ TAG="${IMAGE_TAG:-1.0}"
 CLUSTER=mlops-project3
 NS=mlops-project3
 KFP_PORT="${KFP_PORT:-18888}"
+export PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore
 # Jenkins workspaces reuse the virtualenv, Terraform providers and MLflow registry of
 # the main checkout, so every build registers a new version of the same model.
 MAIN=~/mlops-project-3
@@ -68,7 +69,8 @@ pipeline() {
   kubectl --context "$CLUSTER" port-forward -n kubeflow svc/ml-pipeline "$KFP_PORT:8888" >/dev/null &
   local forward=$!
   trap "kill $forward 2>/dev/null || true" EXIT
-  curl -fsS -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:$KFP_PORT/apis/v2beta1/healthz"
+  curl -fsS -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://localhost:$KFP_PORT/apis/v2beta1/healthz" 2>/dev/null ||
+    { echo "The Kubeflow API did not answer"; exit 1; }
   KFP_HOST="http://localhost:$KFP_PORT" "$PY" run_pipeline.py
 }
 pipeline_local() {
@@ -158,14 +160,32 @@ smoke_test() {
 }
 
 all() {
-  for stage in cluster build kubeflow pipeline promote deploy smoke_test; do
+  for stage in cluster promote build kubeflow pipeline deploy smoke_test; do
     echo; echo "=== $stage ==="
     "$ROOT/scripts/ci.sh" "$stage"
   done
   echo; echo "ALL STEPS PASSED"
 }
+# Open the web pages. This also keeps Ubuntu awake: WSL stops it when nothing is running.
+open_pages() {
+  trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+  kubectl --context "$CLUSTER" port-forward -n kubeflow svc/ml-pipeline-ui 8089:80 >/dev/null &
+  kubectl --context "$CLUSTER" port-forward -n $NS svc/nginx-loadbalancer 8088:80 >/dev/null &
+  cd "$ROOT/ml_pipeline"
+  # MLflow 3 also starts about 1.8 GB of background job workers, which are not used here
+  MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false "$PY" -m mlflow ui --backend-store-uri "${MLFLOW_TRACKING_URI:-sqlite:///mlflow.db}" --port 5003 --workers 1 >/dev/null 2>&1 &
+  curl -fsS -o /dev/null --retry 40 --retry-delay 2 --retry-all-errors http://localhost:8089 2>/dev/null
+  curl -fsS -o /dev/null --retry 40 --retry-delay 2 --retry-all-errors http://localhost:5003 2>/dev/null
+  echo
+  echo "Kubeflow:    http://localhost:8089"
+  echo "MLflow:      http://localhost:5003"
+  echo "Model (Nginx load balancer): http://localhost:8088/ping"
+  echo "Keep this window open. Press Ctrl+C when you are finished."
+  wait
+}
+demo() { all; open_pages; }
 
 case "${1:-}" in
-  setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test|all) "$1" ;;
-  *) echo "Usage: $0 {all|setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test}"; exit 2 ;;
+  setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test|all|open_pages|demo) "$1" ;;
+  *) echo "Usage: $0 {demo|all|open_pages|setup|cluster|start_cluster|terraform_check|train|promote|build|kubeflow|pipeline|pipeline_local|deploy|smoke_test}"; exit 2 ;;
 esac

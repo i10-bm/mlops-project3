@@ -15,7 +15,7 @@ pods behind an Nginx load balancer, in the `mlops-project3` namespace on Minikub
 - `serving/Dockerfile` - MLflow scoring server containing the Production model
 - `k8s/` - model Deployment (3 replicas), Services, and the Nginx load balancer
 - `k8s/kubeflow/` - Kubeflow Pipelines 2.18.3, trimmed to fit a laptop
-- `scripts/ci.sh` - one function per stage; `Jenkinsfile` calls it
+- `scripts/ci.sh` - one function per stage; `Jenkinsfile` calls it (10 stages)
 
 ## Run it
 Needs Python 3.14, Docker, Minikube, kubectl and Terraform, about 6 GB of free memory
@@ -25,8 +25,20 @@ and 12 GB of free disk space for the first run.
 scripts/ci.sh setup     # first time only
 scripts/ci.sh train     # first time only: train and register the model
 scripts/ci.sh promote   # first time only: Staging -> Production
-scripts/ci.sh all       # cluster, images, Kubeflow, pipeline, deploy, test
+scripts/ci.sh all       # cluster, promote, images, Kubeflow, pipeline, deploy, test
 ```
+
+From Windows PowerShell, after the first time, everything is one command:
+```powershell
+wsl -d Ubuntu -- bash -c "cd ~/mlops-project-3 && scripts/ci.sh demo"
+```
+It runs `all`, prints `ALL STEPS PASSED`, then opens Kubeflow (http://localhost:8089), MLflow
+(http://localhost:5003) and the model (http://localhost:8088) until you press Ctrl+C.
+
+## Run it in Jenkins
+Create a Pipeline job with "Pipeline script from SCM", this repository, branch `main` and
+script path `Jenkinsfile`. On Windows, Jenkins runs every stage through WSL. Each build
+registers a new model version, builds it as image `build-<number>` and rolls it out.
 
 ## Open the Kubeflow UI
 ```bash
@@ -43,5 +55,7 @@ curl -i -H 'Content-Type: application/json' \
 The `X-Served-By` response header shows which pod answered.
 
 ## Notes
+- In MLflow, turn off "New model registry UI" on the model page to see Staging/Production.
+- Under WSL, keep at least 3 GB free on C:. Image builds stop with a message below 1.5 GB.
 - `scripts/ci.sh pipeline_local` runs the pipeline without a Kubeflow server.
 - On Minikube the load balancer's external IP stays `<pending>` unless `minikube tunnel` is running.
