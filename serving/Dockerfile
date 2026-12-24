@@ -1,8 +1,11 @@
-# Serves the Production model exported by ml_pipeline/promote.py
-FROM python:3.14-slim
+# Python packages only; also the base of the Kubeflow step image
+FROM python:3.14-slim AS runtime
 WORKDIR /opt/app
 COPY model/requirements.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Serves the Production model exported by ml_pipeline/promote.py
+FROM runtime
 COPY model /opt/model
 RUN useradd --create-home app
 USER app

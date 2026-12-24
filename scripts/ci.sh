@@ -77,6 +77,20 @@ pipeline_local() {
   "$PY" run_pipeline.py --local
 }
 promote() { cd "$ROOT/ml_pipeline"; "$PY" promote.py; }
+# Image loads fill Linux's file cache. Under WSL, Windows then enlarges its page file, which
+# can fill C:. Hand the cache back, and stop early if C: is nearly full.
+free_cache() {
+  docker exec "$CLUSTER" sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' || true
+}
+check_space() {
+  [ -d /mnt/c/Windows ] || return 0
+  local free
+  free=$(df -m /mnt/c | awk 'END{print $4}')
+  if [ "$free" -lt 1500 ]; then
+    echo "Only $free MB free on C:. Free at least 1500 MB, then run this again."
+    exit 1
+  fi
+}
 # Copy an image into the cluster, unless this exact build is already there
 load_image() {
   local id marker
@@ -89,12 +103,24 @@ load_image() {
   fi
   docker save --platform linux/amd64 "$1" | docker exec -i "$CLUSTER" ctr -n k8s.io images import - >/dev/null
   docker exec "$CLUSTER" crictl inspecti -q "docker.io/library/$1" >/dev/null
+  free_cache
   docker exec "$CLUSTER" sh -c "mkdir -p /var/lib/project3-images && echo $id > $marker"
   echo "$1 loaded into the cluster"
 }
 build() {
-  docker build -q -t "mlops-iris-model:$TAG" "$ROOT/serving"
-  docker build -q -t mlops-iris-pipeline:1.0 --build-arg "MODEL_IMAGE=mlops-iris-model:$TAG" "$ROOT/ml_pipeline"
+  free_cache
+  check_space
+  # Same file permissions everywhere (a Windows Jenkins workspace shows 777), otherwise
+  # Docker ignores its cache and installs 900 MB of packages again for every build
+  local context
+  context=$(mktemp -d)
+  cp -r "$ROOT/serving/." "$context/"
+  find "$context" -type d -exec chmod 755 {} +
+  find "$context" -type f -exec chmod 644 {} +
+  docker build -q --target runtime -t mlops-iris-runtime:1.0 "$context"
+  docker build -q -t "mlops-iris-model:$TAG" "$context"
+  rm -r "$context"
+  docker build -q -t mlops-iris-pipeline:1.0 "$ROOT/ml_pipeline"
   load_image "mlops-iris-model:$TAG"
   load_image mlops-iris-pipeline:1.0
 }
