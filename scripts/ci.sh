@@ -133,28 +133,28 @@ deploy() {
   k get pods,svc -n $NS -o wide
 }
 smoke_test() {
-  local port url body
-  port=$(k get svc nginx-loadbalancer -n $NS -o jsonpath='{.spec.ports[0].nodePort}')
-  url="http://$(minikube ip -p "$CLUSTER"):$port/invocations"
+  local url body out expected spread attempt
+  url="http://$(minikube ip -p "$CLUSTER"):$(k get svc nginx-loadbalancer -n $NS -o jsonpath='{.spec.ports[0].nodePort}')/invocations"
   body='{"inputs": [[5.1,3.5,1.4,0.2],[6.0,2.9,4.5,1.5],[6.9,3.1,5.4,2.1]]}'
-  local out
-  out=$(curl -fsS -m 20 -H 'Content-Type: application/json' -d "$body" "$url")
-  echo "$out"
-  [ "$(echo "$out" | tr -d ' ')" = '{"predictions":[0,1,2]}' ] || { echo "Unexpected prediction"; exit 1; }
-  # Cluster DNS caches pod IPs for up to 30s, so a new pod may take a moment to appear
-  local spread attempt
-  for attempt in $(seq 6); do
+  # Addresses of the current pods. Just after a rollout the replaced pods still answer
+  # for up to 40s, so wait until only the current ones do.
+  expected=$(k get pods -n $NS -l app=mlops-model -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.status.podIP}}:8080{{"\n"}}{{end}}{{end}}' | sort)
+  [ "$(echo "$expected" | wc -l)" -ge 3 ] || { echo "Fewer than 3 model pods"; exit 1; }
+  for attempt in $(seq 8); do
     spread=$(for _ in $(seq 30); do
       curl -fsS -m 20 -o /dev/null -D - -H 'Content-Type: application/json' -d "$body" "$url" |
         tr -d '\r' | awk 'tolower($1)=="x-served-by:"{print $2}'
     done | sort | uniq -c)
-    if [ "$(echo "$spread" | wc -l)" -ge 3 ]; then
+    if [ "$(echo "$spread" | awk '{print $2}')" = "$expected" ]; then
+      out=$(curl -fsS -m 20 -H 'Content-Type: application/json' -d "$body" "$url")
+      echo "$out"
+      [ "$(echo "$out" | tr -d ' ')" = '{"predictions":[0,1,2]}' ] || { echo "Unexpected prediction"; exit 1; }
       echo "Requests answered per pod (30 sent):"; echo "$spread"
       return
     fi
-    sleep 10
+    sleep 8
   done
-  echo "Traffic did not reach all 3 pods:"; echo "$spread"; exit 1
+  echo "Traffic did not settle on the current pods:"; echo "$spread"; exit 1
 }
 
 all() {

@@ -17,10 +17,17 @@ spec:
       labels:
         app: mlops-model
     spec:
+      terminationGracePeriodSeconds: 60
       containers:
       - name: mlflow-model-server
         image: mlops-iris-model:1.0
         imagePullPolicy: IfNotPresent
+        # A replaced pod keeps answering until DNS (cached for 30s) has forgotten it,
+        # so Nginx never sends a request to a dead address
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "40"]
         ports:
         - containerPort: 8080
         resources:
