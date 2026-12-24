@@ -167,13 +167,21 @@ all() {
   echo; echo "ALL STEPS PASSED"
 }
 # Open the web pages. This also keeps Ubuntu awake: WSL stops it when nothing is running.
+page_up() { curl -fsS -m 5 -o /dev/null "http://localhost:$1" 2>/dev/null; }
 open_pages() {
   trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-  kubectl --context "$CLUSTER" port-forward -n kubeflow svc/ml-pipeline-ui 8089:80 >/dev/null &
-  kubectl --context "$CLUSTER" port-forward -n $NS svc/nginx-loadbalancer 8088:80 >/dev/null &
+  # Pages that another window already keeps open are reused
+  if ! page_up 8089; then
+    kubectl --context "$CLUSTER" port-forward -n kubeflow svc/ml-pipeline-ui 8089:80 >/dev/null &
+  fi
+  if ! page_up 8088/ping; then
+    kubectl --context "$CLUSTER" port-forward -n $NS svc/nginx-loadbalancer 8088:80 >/dev/null &
+  fi
   cd "$ROOT/ml_pipeline"
   # MLflow 3 also starts about 1.8 GB of background job workers, which are not used here
-  MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false "$PY" -m mlflow ui --backend-store-uri "${MLFLOW_TRACKING_URI:-sqlite:///mlflow.db}" --port 5003 --workers 1 >/dev/null 2>&1 &
+  if ! page_up 5003; then
+    MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false "$PY" -m mlflow ui --backend-store-uri "${MLFLOW_TRACKING_URI:-sqlite:///mlflow.db}" --port 5003 --workers 1 >/dev/null 2>&1 &
+  fi
   curl -fsS -o /dev/null --retry 40 --retry-delay 2 --retry-all-errors http://localhost:8089 2>/dev/null
   curl -fsS -o /dev/null --retry 40 --retry-delay 2 --retry-all-errors http://localhost:5003 2>/dev/null
   echo

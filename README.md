@@ -30,10 +30,12 @@ scripts/ci.sh all       # cluster, promote, images, Kubeflow, pipeline, deploy, 
 
 From Windows PowerShell, after the first time, everything is one command:
 ```powershell
-wsl -d Ubuntu -- bash -c "cd ~/mlops-project-3 && scripts/ci.sh demo"
+powershell -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<user>\mlops-project-3\scripts\start.ps1
 ```
-It runs `all`, prints `ALL STEPS PASSED`, then opens Kubeflow (http://localhost:8089), MLflow
-(http://localhost:5003) and the model (http://localhost:8088) until you press Ctrl+C.
+It checks for 4 GB of free disk space, starts Jenkins, runs `all`, then opens Kubeflow
+(http://localhost:8089), MLflow (http://localhost:5003), the model (http://localhost:8088/ping)
+and Jenkins (http://localhost:8080) in the browser. The first three stay up until you press Ctrl+C.
+`scripts/ci.sh demo` does the same inside WSL, without Jenkins or the browser.
 
 ## Run it in Jenkins
 Create a Pipeline job with "Pipeline script from SCM", this repository, branch `main` and
